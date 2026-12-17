@@ -1,0 +1,7 @@
+*.so
+__pycache__/
+.pio/
+.vscode/
+.env
+.venv/
+venv/

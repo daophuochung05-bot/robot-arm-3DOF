@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RobotArm | Xem trước A → B</title>
+<style>
+*{box-sizing:border-box}body{margin:5vh auto;padding:0 4%;max-width:1050px;background:#f4f2ea;color:#183d38;font:16px system-ui}
+header{border-top:5px solid;padding:12px 0;font:bold 14px monospace;letter-spacing:1px}h1{font-size:clamp(30px,5vw,50px);margin:16px 0}
+section,fieldset{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}fieldset{display:block;min-width:0;border:1px solid #97aba0;padding:16px;background:#fffcf4}
+legend{background:#183d38;color:white;padding:6px 10px}label,small{display:block;font-size:14px;color:#42625a}input{width:100%;font:20px monospace;border:1px solid #97aba0;padding:9px;margin:5px 0 12px}
+button{background:#ffb54f;border:none;padding:14px 22px;font:bold 16px system-ui;cursor:pointer;margin:20px 0}a{color:inherit;margin-left:16px}
+table{width:100%;text-align:left;font-variant-numeric:tabular-nums}td,th{border-bottom:1px solid #97aba0;padding:10px 0}p{line-height:1.5}
+@media(max-width:760px){section{display:block}fieldset{display:grid;margin:10px 0;padding:10px;gap:6px}fieldset p{grid-column:1/-1;margin:3px}input{font-size:16px;padding:6px}small{font-size:12px}table{font-size:14px;overflow-wrap:anywhere}}
+</style>
+<header>ROBOTARM / 03 KHỚP / NGOẠI TUYẾN</header>
+<h1>Gắp tại A → Thả tại B</h1>
+<p>Nhập góc tuyệt đối so với mốc 0°. Chiều w là dương, s là âm.</p>
+<form method="get" oninput="document.getElementById('result').hidden=true">
+<section>$fields</section>
+<button>Tính số xung</button><a href="/">Đặt lại</a>
+</form>
+<div id="result">$output</div>
+<p>Chỉ xem trước. Góc dưới số xung là góc quy đổi, không phải số đo. Không kiểm tra va chạm, không gửi lệnh tới robot.</p>
+</html>
