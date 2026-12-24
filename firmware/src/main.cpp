@@ -1,4 +1,5 @@
 #include <Arduino.h>
+#include <arm.h>
 
 // ================= CẤU HÌNH CHÂN ESP32 =================
 // Khớp 1: Đế (Base - Nema 17)
@@ -31,11 +32,13 @@ const long RAMP_STEPS = 120;
 
 // Đảo chiều logic DIR cho từng khớp (mặc định true để bù đảo pha của module ULN2803)
 // Có thể đổi trực tiếp bằng lệnh 'r' trên Serial Monitor nếu khớp quay ngược chiều mong muốn
-bool invertJointDir[3] = {true, false, true};
+bool invertJointDir[3] = {false, false, true};
 
 // Lưu tọa độ hiện tại và trạng thái DIR của 3 khớp (tính từ mốc 0)
 long currentPos[3] = {0, 0, 0}; 
 bool currentDirState[3] = {false, false, false};
+bool referenced[3] = {};
+bool servoAttached = false;
 
 // Cấu hình PWM phần cứng (LEDC 50Hz, 14-bit) cho Servo Gripper
 const int SERVO_PWM_FREQ = 50;
@@ -53,7 +56,7 @@ int cmdLen = 0;
 void printPrompt();
 void printMenu();
 void processCommand(const char* line);
-void writeGripperAngle(int angle);
+bool writeGripperAngle(int angle);
 
 void setup() {
   Serial.begin(115200);
@@ -65,12 +68,17 @@ void setup() {
     digitalWrite(p, LOW);
   }
 
-  ledcAttach(SERVO_PIN, SERVO_PWM_FREQ, SERVO_PWM_RES);
-  writeGripperAngle(90); // Vị trí trung gian ban đầu
-
   delay(500);
   while (Serial.available() > 0) Serial.read(); // Xóa nhiễu RX lúc mới bật nguồn
   printMenu();
+}
+
+bool canStep(int jointIdx, bool dir) {
+  if (jointIdx != 0) return true;
+  int32_t low, high;
+  if (!referenced[0] || !arm_target(arm_defaults[0], arm_defaults[0].min_deg, &low) ||
+      !arm_target(arm_defaults[0], arm_defaults[0].max_deg, &high)) return false;
+  return dir ? currentPos[0] < high : currentPos[0] > low;
 }
 
 // Thiết lập chiều quay cho khớp đang chọn (0, 1, hoặc 2)
@@ -129,6 +137,10 @@ long runAndCountUntilStop(int jointIdx, bool dir) {
   while (Serial.available() > 0) Serial.read();
 
   while (true) {
+    if (!canStep(jointIdx, dir)) {
+      Serial.println("[!] J1 chua chot moc hoac da den gioi han 0..90 do.");
+      break;
+    }
     if (Serial.available() > 0 || digitalRead(STOP_BTN_PIN) == LOW) {
       delay(20);
       while (Serial.available() > 0) Serial.read();
@@ -159,6 +171,10 @@ void runExactSteps(int jointIdx, bool dir, long targetSteps) {
   long actualSteps = 0;
 
   for (long i = 0; i < targetSteps; i++) {
+    if (!canStep(jointIdx, dir)) {
+      Serial.println("[!] J1 chua chot moc hoac da den gioi han 0..90 do.");
+      break;
+    }
     if (digitalRead(STOP_BTN_PIN) == LOW) {
       Serial.println("[!] DUNG KHAN CAP BANG NUT NHAN!");
       break;
@@ -174,20 +190,51 @@ void runExactSteps(int jointIdx, bool dir, long targetSteps) {
     if ((actualSteps & 0xFF) == 0) yield();
   }
 
-  Serial.printf(">> Hoan thanh: %ld steps | Toa do Khop %d: %ld\r\n", actualSteps, jointIdx + 1, currentPos[jointIdx]);
+  Serial.printf(">> %s: %ld steps | Toa do Khop %d: %ld\r\n",
+                actualSteps == targetSteps ? "Hoan thanh" : "Da dung som",
+                actualSteps, jointIdx + 1, currentPos[jointIdx]);
 }
 
 // Xuất xung PWM 50Hz chuẩn (544-2400 us) ra chân Servo bằng LEDC phần cứng ESP32
-void writeGripperAngle(int angle) {
+bool writeGripperAngle(int angle) {
+  if (!servoAttached) {
+    servoAttached = ledcAttach(SERVO_PIN, SERVO_PWM_FREQ, SERVO_PWM_RES);
+    if (!servoAttached) {
+      Serial.println("[!] LEDC attach GPIO 21 that bai: khong co PWM servo!");
+      return false;
+    }
+  }
   angle = constrain(angle, 0, 180);
   int us = map(angle, 0, 180, SERVO_MIN_US, SERVO_MAX_US);
   uint32_t duty = (uint32_t)(((long)us * (1L << SERVO_PWM_RES)) / 20000L);
-  ledcWrite(SERVO_PIN, duty);
+  if (!ledcWrite(SERVO_PIN, duty)) {
+    Serial.println("[!] LEDC write GPIO 21 that bai.");
+    return false;
+  }
+  return true;
 }
 
 void printPrompt() {
   Serial.print("Lenh> ");
   Serial.flush();
+}
+
+void printForward() {
+  double q[3];
+  for (int i = 0; i < 3; ++i) {
+    if (!referenced[i]) {
+      Serial.printf("[!] J%d chua can moc 0.\r\n", i + 1);
+      return;
+    }
+    q[i] = arm_degrees(arm_defaults[i], currentPos[i]);
+  }
+  ArmPose pose;
+  if (!arm_forward(&arm_geometry, q, &pose)) {
+    Serial.println("[!] FK: goc ngoai gioi han hoac cau hinh sai.");
+    return;
+  }
+  Serial.printf("[FK CAD] J(deg) %.3f %.3f %.3f | TCP(mm) X=%.2f Y=%.2f Z=%.2f\r\n",
+                q[0], q[1], q[2], pose.tcp_mm.x, pose.tcp_mm.y, pose.tcp_mm.z);
 }
 
 void printMenu() {
@@ -203,7 +250,9 @@ void printMenu() {
   Serial.println("  s<so>   : Chay NGUOC dung <so> buoc (VD: s20, s300)");
   Serial.println("  h       : Quay khop dang chon ve lai moc 0 (Home)");
   Serial.println("  0       : Dat vi tri hien tai cua khop lam moc 0");
-  Serial.println("  o / c   : Mo kep (Open) / Dong kep (Close)");
+  Serial.println("  J1: chot moc tai 0 do sau khoi dong; gioi han 0..90 do");
+  Serial.println("  fk      : Uoc tinh XYZ tam kep theo bo dem, khong di chuyen");
+  Serial.println("  o       : Mo kep (g0); chon g<goc> de kep vat");
   Serial.println("  g<goc>  : Quay Servo Gripper den goc cu the (VD: g45)");
   Serial.println("  gt      : Quet test Servo (30 -> 90 -> 150 -> 90 do)");
   Serial.println("  v<us>   : Doi toc do chay nhanh/cham khop dang chon (VD: v800, v3000)");
@@ -224,6 +273,10 @@ void processCommand(const char* line) {
   // Chọn khớp 1, 2 hoặc 3
   if (cmd == '?' && *arg == '\0') {
     printMenu();
+  }
+  else if (strcmp(line, "fk") == 0) {
+    printForward();
+    printPrompt();
   }
   else if (cmd >= '1' && cmd <= '3' && *arg == '\0') {
     selectedJoint = cmd - '1';
@@ -260,25 +313,24 @@ void processCommand(const char* line) {
   // Reset mốc 0
   else if (cmd == '0' && *arg == '\0') {
     currentPos[selectedJoint] = 0;
+    referenced[selectedJoint] = true;
     Serial.println("\r\n[OK] Da chot vi tri hien tai lam moc 0!");
     printMenu();
   }
   // Điều khiển Servo Gripper
   else if ((cmd == 'o' || cmd == 'O') && *arg == '\0') {
-    writeGripperAngle(40);
-    Serial.println("\r\n[OK] Mo kep (40 do)");
+    if (writeGripperAngle(0)) Serial.println("\r\n[OK] Da gui PWM mo kep (0 do)");
     printPrompt();
   }
   else if ((cmd == 'c' || cmd == 'C') && *arg == '\0') {
-    writeGripperAngle(120);
-    Serial.println("\r\n[OK] Dong kep (120 do)");
+    Serial.println("[!] Khong co goc dong co dinh. Nhap g<goc> da kiem tra cho vat.");
     printPrompt();
   }
   else if ((cmd == 'g' || cmd == 'G') && (*arg == 't' || *arg == 'T') && *(arg + 1) == '\0') {
     Serial.println("\r\n>>> Dang quet test Servo (30 -> 90 -> 150 -> 90)...");
     int testAngles[] = {30, 90, 150, 90};
     for (int a : testAngles) {
-      writeGripperAngle(a);
+      if (!writeGripperAngle(a)) break;
       Serial.printf("    Goc: %d do\r\n", a);
       delay(800);
     }
@@ -291,8 +343,7 @@ void processCommand(const char* line) {
       return;
     }
     int angle = constrain(atoi(arg), 0, 180);
-    writeGripperAngle(angle);
-    Serial.printf("\r\n[OK] Gripper quay toi goc: %d do\r\n", angle);
+    if (writeGripperAngle(angle)) Serial.printf("\r\n[OK] Da gui PWM servo: %d do\r\n", angle);
     printPrompt();
   }
   else if (cmd == 'v' || cmd == 'V') {
@@ -312,6 +363,7 @@ void processCommand(const char* line) {
   }
   else if ((cmd == 'r' || cmd == 'R') && *arg == '\0') {
     invertJointDir[selectedJoint] = !invertJointDir[selectedJoint];
+    referenced[selectedJoint] = false;
     Serial.printf("\r\n[OK] Khop %d: invertJointDir = %s (da dao chieu w/s)\r\n",
                   selectedJoint + 1, invertJointDir[selectedJoint] ? "true" : "false");
     printPrompt();

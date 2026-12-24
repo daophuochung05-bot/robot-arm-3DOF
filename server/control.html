@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RobotArm | Điều khiển</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:1120px;padding:0 3% 5vh;background:#f4f2ea;color:#183d38;font:16px/1.45 system-ui}
+header,.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header{position:sticky;top:0;z-index:2;background:#f4f2ea;border-top:5px solid;border-bottom:1px solid #97aba0;padding:10px 0;flex-wrap:nowrap}
+header div{flex:1;min-width:0}strong{font:bold 15px monospace;letter-spacing:1px}#status{font-size:14px;overflow-wrap:anywhere}a{color:inherit}h1{font-size:clamp(28px,5vw,46px);margin:16px 0 4px}
+main,.grid{display:grid;gap:14px}main{grid-template-columns:1fr 1fr;margin-top:20px}.grid{grid-template-columns:repeat(3,minmax(0,1fr))}.wide{grid-column:1/-1}
+fieldset{min-width:0;margin:0;padding:16px;background:#fffcf4;border:1px solid #97aba0}legend{background:#183d38;color:white;padding:5px 10px}
+p{margin:10px 0}small,label{display:block;font-size:14px;color:#42625a}label{margin:8px 0}input[type=number],select{display:block;width:100%;margin-top:4px;border:1px solid #97aba0;background:white;padding:8px;font:18px monospace;color:inherit}
+input[type=checkbox]{width:19px;height:19px;vertical-align:middle;accent-color:#183d38}button{border:0;background:#ffb54f;color:#242d24;padding:11px 15px;font:bold 15px system-ui;cursor:pointer}button:disabled{background:#e5e6dd;color:#68736e;cursor:not-allowed}button:enabled:hover{filter:brightness(.92)}
+#stop{background:#b42019;color:white;font:bold clamp(18px,3vw,26px) system-ui;padding:14px 24px}.warn,[role=alert],.live{color:#a52e13;font-weight:bold;overflow-wrap:anywhere}
+output{display:block;font: bold 24px monospace;margin-top:8px}.joint{border-left:3px solid #97aba0;padding-left:12px}.joint button{width:100%}
+table{border-collapse:collapse;width:100%;table-layout:fixed;font-size:14px;text-align:left;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}th,td{padding:8px 3px;border-bottom:1px solid #b8c7bc}td button{padding:9px;width:100%}tbody tr:nth-child(odd){background:#f4f2ea}#route th:first-child{width:26%}
+@media(max-width:760px){main{grid-template-columns:1fr}fieldset{padding:10px}.grid{gap:8px}#stop{padding:15px 12px}strong{font-size:13px}table{font-size:13px}.joint{padding-left:6px}.joint button,td button{padding:10px 3px;font-size:13px}output{font-size:16px}.joint small,.joint label{font-size:12px}input[type=number],select{padding:7px 3px;font-size:16px}}
+</style>
+<header>
+  <div><strong id="mode">ROBOTARM / CHƯA RÕ CHẾ ĐỘ</strong><div id="status" role="status">Đang đọc trạng thái…</div></div>
+  <button id="stop">■ DỪNG</button>
+</header>
+<h1>Điều khiển 3 khớp</h1>
+<a href="/">← Xem trước ngoại tuyến</a>
+<p class="warn">Chưa kiểm chứng trên máy: mốc, giới hạn, tốc độ, tải và đường đi. Không chạy thật khi chưa được duyệt và giám sát tại chỗ.</p>
+  <small>DỪNG qua web không thay thế nút dừng khẩn phần cứng. Khi dừng, kẹp giữ lệnh cuối và phải căn lại mốc. Giữ tab hoạt động khi chạy. Mất cập nhật hơn 2 giây sẽ yêu cầu dừng.</small>
+<main>
+  <fieldset class="wide"><legend>01 / Phiên điều khiển</legend>
+    <div class="row"><button id="link" disabled>Kết nối</button><button id="reset" disabled>Xóa lỗi</button><small id="revision"></small></div>
+    <p id="fault" role="alert"></p><p id="error" role="alert"></p>
+    <label><input type="checkbox" id="aligned" disabled autocomplete="off"> Tôi xác nhận cả J1, J2 và J3 đang ở đúng mốc cơ khí 0° cùng lúc.</label>
+    <button id="zero" disabled>Đặt mốc 0° cả ba khớp</button>
+    <small>Chỉ ghi mốc, không tự di chuyển. Không chỉnh tay khi động cơ đang giữ lực.</small>
+  </fieldset>
+  <fieldset class="wide"><legend>02 / Di chuyển từng khớp</legend>
+    <p>Góc tuyệt đối so với mốc. Góc hiện tại quy đổi từ xung, không phải phản hồi encoder.</p>
+    <div class="grid" id="joints"></div>
+  </fieldset>
+  <fieldset><legend>03 / Kẹp</legend>
+    <label>Góc kẹp (0–180°)<input id="gripAngle" type="number" min="0" max="180" required></label>
+    <div class="row"><button id="open" disabled>Mở 0°</button><button id="grip" disabled>Đặt góc kẹp</button></div>
+    <p class="warn">Không chọn 180° khi vật ngăn ngàm đóng hết. Servo không đo lực và có thể tiếp tục ép, gây quá dòng. Chọn góc đã thử cho từng vật; DỪNG không nhả kẹp.</p>
+    <small>Chờ 700 ms chỉ là thời gian, không xác nhận đã kẹp hay an toàn.</small>
+  </fieldset>
+  <fieldset><legend>04 / Dạy điểm</legend>
+    <small>Ghi tư thế hiện tại vào điểm đã chọn. Điểm tránh (via) không bắt buộc.</small>
+    <table><thead><tr><th>Điểm</th><th>J1 °</th><th>J2 °</th><th>J3 °</th><th>Ghi</th></tr></thead><tbody id="poses"></tbody></table>
+    <p><button id="clear" disabled>Xóa tất cả điểm</button></p>
+  </fieldset>
+  <fieldset class="wide"><legend>05 / Chu trình A → B</legend>
+    <div id="settings" class="grid">
+      <label>J1 (°/s)<input id="v1" type="number" min="1" max="5" step="any" value="1" required></label>
+      <label>J2 (°/s)<input id="v2" type="number" min="1" max="5" step="any" value="1" required></label>
+      <label>J3 (°/s)<input id="v3" type="number" min="1" max="5" step="any" value="1" required></label>
+      <label>Thứ tự khớp<select id="order"><option>123</option><option>132</option><option>213</option><option>231</option><option>312</option><option>321</option></select></label>
+      <label>Góc đóng đã thử với vật (1–180°)<input id="closeAngle" type="number" min="1" max="180" required></label>
+    </div>
+    <p id="hint"></p>
+    <div id="review" hidden>
+      <p>Góc sau từng bước, kể cả khớp giữ nguyên. Kiểm tra cả đoạn từ vị trí hiện tại đến A_top. Không tự kiểm tra va chạm.</p>
+      <table id="route"><thead><tr><th>Bước</th><th>J1 °</th><th>J2 °</th><th>J3 °</th></tr></thead><tbody id="path"></tbody></table>
+      <label><input id="checked" type="checkbox" autocomplete="off"> Tôi đã kiểm tra đường đi, tốc độ và góc đóng với vật; servo không gằn hoặc gây quá dòng.</label>
+    </div>
+    <button id="cycle" disabled>Chạy một chu trình</button>
+  </fieldset>
+</main>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const tab = crypto.randomUUID();
+const names = ['A_top','A','via','B_top','B'];
+const bounds = [[0,90],[-100,100],[-90,90]];
+const value = id => $(id).valueAsNumber;
+const valid = id => $(id).validity.valid;
+const triple = a => Array.isArray(a) && a.length === 3 && a.every(Number.isFinite);
+let snapshot = null, pending = '', received = 0, generation = 0, reading = false;
+let reviewKey = '', stateKey = '';
+
+['Đế','Vai','Khuỷu'].forEach((title,i) => {
+  const j = i+1, [min,max] = bounds[i];
+  $('joints').insertAdjacentHTML('beforeend', `<div class="joint"><b>J${j} / ${title}</b>
+    <output id="angle${j}">…</output><small id="steps${j}"></small>
+    <label>Đích (°)<input id="target${j}" type="number" min="${min}" max="${max}" step="any" required></label>
+    <small>${min}…${max}°</small>
+    <label>Tốc độ (°/s)<input id="speed${j}" type="number" min="1" max="5" step="any" value="1" required></label>
+    <button id="move${j}" disabled>Chạy J${j}</button></div>`);
+  $('move'+j).onclick = () => send('move',{joint:j,deg:value('target'+j),speed:value('speed'+j)});
+});
+for (const name of names) {
+  const row = $('poses').insertRow();
+  row.insertCell().textContent = name;
+  for (let i=0;i<3;i++) row.insertCell();
+  const button = document.createElement('button');
+  button.disabled = true;
+  button.id = 'teach'+name;
+  button.onclick = () => send('teach',{name});
+  row.insertCell().append(button);
+}
+function settings() {
+  return {speeds:[1,2,3].map(j => value('v'+j)),order:$('order').value,close_angle:value('closeAngle')};
+}
+function preview(s,ready) {
+  const config = settings();
+  const missing = names.filter(n => n !== 'via' && !s?.poses[n]);
+  const hint = !ready ? 'Cần kết nối, đặt mốc và chờ máy sẵn sàng.' :
+    missing.length ? 'Cần dạy: '+missing.join(', ') :
+    !['v1','v2','v3','closeAngle'].every(valid) ? 'Nhập tốc độ 1–5 °/s và góc đóng nguyên 1–180° để xem đường đi.' : '';
+  $('hint').textContent = hint;
+  const key = hint ? '' : JSON.stringify([stateKey,config]);
+  if (key !== reviewKey) {
+    reviewKey = key;
+    $('checked').checked = false;
+    $('path').replaceChildren();
+    if (key) {
+      const current_deg = [...s.angles];
+      function step(label) {
+        const row = $('path').insertRow();
+        for (const cell of [label,...current_deg]) row.insertCell().textContent = cell;
+      }
+      step('Hiện tại');
+      step('Mở 0°');
+      for (const name of ['A_top','A','A_top','via','B_top','B','B_top']) {
+        if (!s.poses[name]) continue;
+        for (const joint of config.order) {
+          current_deg[joint-1] = s.poses[name][joint-1];
+          step(name+' · J'+joint);
+        }
+        if (name === 'A') step('Đóng '+config.close_angle+'°');
+        if (name === 'B') step('Mở 0°');
+      }
+    }
+  }
+  $('review').hidden = !key;
+  $('cycle').disabled = !key || !$('checked').checked;
+}
+function fresh() { return snapshot && performance.now()-received < 1200; }
+function render() {
+  const s = snapshot;
+  const idle = fresh() && !pending && !s.busy && s.state !== 'MOVING';
+  const ready = idle && s.connected && s.state === 'READY';
+  const key = idle ? JSON.stringify([s.revision,s.mode,s.connected,s.state,s.angles,s.steps,s.poses]) : '';
+  if (!key || stateKey !== key) $('aligned').checked = false;
+  stateKey = key;
+  $('mode').textContent = 'ROBOTARM / '+(!s ? 'CHƯA RÕ' : s.mode === 'serial' ? 'MÁY THẬT' : 'MÔ PHỎNG ×10');
+  $('mode').classList.toggle('live',s?.mode === 'serial');
+  $('status').textContent = (!fresh() ? 'Không có dữ liệu mới' : !s.connected ? 'Chưa kết nối' : 'Đã kết nối · '+s.state) +
+    (pending ? ' · Đang gửi: '+pending : '') + (s?.busy ? ' · Đang bận: '+s.activity : '');
+  $('revision').textContent = s ? 'Phiên bản '+s.revision : '';
+  $('fault').textContent = [s?.error, s?.state === 'FAULT' ? 'Đã dừng. Kiểm tra nguyên nhân, nhả nút dừng, xóa lỗi rồi căn lại mốc.' : ''].filter(Boolean).join(' ');
+  $('link').textContent = s?.connected ? 'Ngắt kết nối' : 'Kết nối';
+  $('link').disabled = !idle;
+  $('reset').disabled = !(idle && s.connected && s.state === 'FAULT');
+  $('aligned').disabled = !(idle && s.connected && s.state === 'UNREFERENCED');
+  $('zero').disabled = $('aligned').disabled || !$('aligned').checked;
+  for (const j of [1,2,3]) {
+    $('angle'+j).textContent = fresh() && s.connected ? s.angles[j-1].toFixed(3)+'°' : '…';
+    $('steps'+j).textContent = fresh() && s.connected ? s.steps[j-1]+' xung' : 'Chưa rõ';
+    $('move'+j).disabled = !ready || !valid('target'+j) || !valid('speed'+j);
+  }
+  $('open').disabled = !ready;
+  $('grip').disabled = !ready || !valid('gripAngle');
+  names.forEach((name,i) => {
+    const pose = s?.poses[name];
+    for (let k=0;k<3;k++) $('poses').rows[i].cells[k+1].textContent = pose?.[k] ?? '–';
+    $('teach'+name).textContent = pose ? 'Ghi đè' : 'Dạy';
+    $('teach'+name).disabled = !ready;
+  });
+  $('clear').disabled = !ready || !Object.keys(s.poses).length;
+  preview(s,ready);
+}
+
+async function poll() {
+  if (reading) return;
+  reading = true;
+  const token = generation;
+  try {
+    const response = await fetch('/api/status',{headers:{'X-Tab':tab},cache:'no-store',signal:AbortSignal.timeout(1100)});
+    if (!response.ok) throw Error('HTTP '+response.status);
+    const s = await response.json();
+    if (token !== generation) return;
+    if (!Number.isSafeInteger(s.revision) || !['mock','serial'].includes(s.mode) ||
+        typeof s.connected !== 'boolean' || typeof s.busy !== 'boolean' || !triple(s.steps) ||
+        !triple(s.angles) || !s.poses || !Object.values(s.poses).every(triple)) throw Error('Trạng thái không hợp lệ');
+    if (snapshot && s.revision < snapshot.revision) throw Error('Phiên bản cũ. Kiểm tra máy rồi tải lại trang.');
+    if (!fresh()) {
+      stateKey = '';
+      $('checked').checked = false;
+    }
+    snapshot = s;
+    received = performance.now();
+  } catch (err) {
+    if (token !== generation) return;
+    received = -Infinity;
+    $('error').textContent = 'Không đọc được trạng thái: '+err.message;
+  } finally {
+    if (token === generation) { reading = false; render(); }
+  }
+}
+async function send(cmd,params={}) {
+  const body = {cmd,...params};
+  if (cmd !== 'stop') {
+    if (!fresh() || pending || snapshot.busy) return render();
+    body.revision = snapshot.revision;
+  }
+  const token = ++generation;
+  pending = cmd;
+  reading = false;
+  $('error').textContent = '';
+  render();
+  try {
+    const response = await fetch('/api/command',{method:'POST',headers:{'Content-Type':'application/json','X-Robot':'1','X-Tab':tab},
+      body:JSON.stringify(body),signal:AbortSignal.timeout(10000)});
+    const result = await response.json();
+    if (token !== generation) return;
+    if (!response.ok) throw Error(result.error || 'HTTP '+response.status);
+  } catch (err) {
+    if (token === generation) $('error').textContent = 'Không xác nhận được lệnh '+cmd+': '+err.message+'. Kiểm tra trạng thái trước khi thao tác.';
+  } finally {
+    // Chỉ GET mới sau lệnh được mở khóa giao diện; DỪNG thay thế lệnh đang chờ.
+    if (token === generation) {
+      generation++;
+      pending = '';
+      received = -Infinity;
+      reading = false;
+      render();
+      poll();
+    }
+  }
+}
+$('stop').onclick = () => send('stop');
+$('link').onclick = () => send(snapshot.connected ? 'disconnect' : 'connect');
+for (const cmd of ['reset','zero','clear']) $(cmd).onclick = () => send(cmd);
+$('open').onclick = () => send('grip',{angle:0});
+$('grip').onclick = () => send('grip',{angle:value('gripAngle')});
+$('cycle').onclick = () => {
+  render();
+  if (!$('cycle').disabled) send('cycle',settings());
+};
+document.addEventListener('input',render);
+poll();
+setInterval(poll,400);
+</script>
+</html>
