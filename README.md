@@ -13,6 +13,12 @@ make web
 
 Mở http://127.0.0.1:8000/control để dạy điểm. Trang http://127.0.0.1:8000/ vẫn là máy tính ngoại tuyến; thay đổi thang đo hoặc hình học ở đó không đổi bộ điều khiển. Dừng chương trình bằng Ctrl+C.
 
+## Trạm 5 bi
+
+Mở http://127.0.0.1:8000/station sau `make web`. Chọn **Kết nối**, xác nhận và đặt mốc mô phỏng, **Nạp mẫu mô phỏng** rồi xác nhận. Tại mục 06 chọn **Xem trước đường đi**, duyệt từng bước và **Chạy mô phỏng một lần**. Có thể chọn một dòng hoặc cả năm, đích riêng hoặc `BIN` chung. Demo dùng góc giả, không tự chuyển tọa độ lỗ CAD thành góc máy.
+
+[Báo cáo trạm và sơ đồ tọa độ](.agent/reports/station.md). Tính năng trạm không chạy trên Serial. Màn hình A/B cũ vẫn độc lập; xóa A/B không xóa các tư thế trạm.
+
 ## Thử mô phỏng
 
 1. Kiểm tra dòng **MÔ PHỎNG ×10**. Bấm **Kết nối**, xác nhận mốc giả lập rồi **Đặt mốc 0° cả ba khớp**. Trạng thái chuyển sang READY.
@@ -35,7 +41,7 @@ Chiều DIR J1 đã đảo theo phản hồi người vận hành, chưa kiểm 
 
 ## Cấu trúc
 
-- `server/`: `app.py`, `controller.py`, `serial_bridge.py`, hai giao diện và kiểm thử. Python gọi C qua ctypes. Chỉ Serial thật cần pyserial.
+- `server/`: `app.py`, `controller.py`, `station.py`, `serial_bridge.py`, ba giao diện và kiểm thử. Python gọi C qua ctypes. Chỉ Serial thật cần pyserial.
 - `firmware/src/motion/`: kiểm tra giới hạn cả ba trục, phát xung không chặn và xử lý giao thức.
 - `firmware/lib/ArmMath/`: lõi C quy đổi, lưu thang đo và giới hạn mặc định.
 - `firmware/src/main.cpp`: chương trình Serial C++ điều khiển thực tế. J1 bị chặn trong 0..90° sau khi đặt mốc, J2/J3 **chưa có giới hạn khi phát xung**. Build bằng `pio run -d firmware`. PWM chỉ khởi tạo khi có lệnh servo.

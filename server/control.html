@@ -22,6 +22,7 @@ table{border-collapse:collapse;width:100%;table-layout:fixed;font-size:14px;text
 </header>
 <h1>Điều khiển 3 khớp</h1>
 <a href="/">← Xem trước ngoại tuyến</a>
+<a href="/station">Trạm 5 viên bi →</a>
 <p class="warn">Chưa kiểm chứng trên máy: mốc, giới hạn, tốc độ, tải và đường đi. Không chạy thật khi chưa được duyệt và giám sát tại chỗ.</p>
   <small>DỪNG qua web không thay thế nút dừng khẩn phần cứng. Khi dừng, kẹp giữ lệnh cuối và phải căn lại mốc. Giữ tab hoạt động khi chạy. Mất cập nhật hơn 2 giây sẽ yêu cầu dừng.</small>
 <main>
@@ -45,7 +46,7 @@ table{border-collapse:collapse;width:100%;table-layout:fixed;font-size:14px;text
   <fieldset><legend>04 / Dạy điểm</legend>
     <small>Ghi tư thế hiện tại vào điểm đã chọn. Điểm tránh (via) không bắt buộc.</small>
     <table><thead><tr><th>Điểm</th><th>J1 °</th><th>J2 °</th><th>J3 °</th><th>Ghi</th></tr></thead><tbody id="poses"></tbody></table>
-    <p><button id="clear" disabled>Xóa tất cả điểm</button></p>
+    <p><button id="clear" disabled>Xóa điểm A/B và via</button></p>
   </fieldset>
   <fieldset class="wide"><legend>05 / Chu trình A → B</legend>
     <div id="settings" class="grid">
@@ -165,7 +166,7 @@ function render() {
     $('teach'+name).textContent = pose ? 'Ghi đè' : 'Dạy';
     $('teach'+name).disabled = !ready;
   });
-  $('clear').disabled = !ready || !Object.keys(s.poses).length;
+  $('clear').disabled = !ready || !names.some(name => s.poses[name]);
   preview(s,ready);
 }
 

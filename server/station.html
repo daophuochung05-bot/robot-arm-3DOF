@@ -1,0 +1,402 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RobotArm | Trạm 5 bi</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:1120px;padding:0 3% 5vh;background:#f4f2ea;color:#183d38;font:16px/1.45 system-ui}
+header,.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header{position:sticky;top:0;z-index:2;background:#f4f2ea;border-top:5px solid;border-bottom:1px solid #97aba0;padding:10px 0;flex-wrap:nowrap}
+header div{flex:1;min-width:0}strong,output{font:bold 15px monospace}#status,small,label{font-size:14px}a{color:inherit}h1{font-size:clamp(28px,5vw,46px);margin:14px 0 0}p{margin:10px 0}
+main,.grid{display:grid;gap:14px}main{grid-template-columns:1fr 1fr;margin-top:16px}.grid{grid-template-columns:repeat(3,minmax(0,1fr))}.wide{grid-column:1/-1}
+fieldset{min-width:0;margin:0;padding:16px;background:#fffcf4;border:1px solid #97aba0}legend,button[aria-pressed=true]{background:#183d38;color:white}legend{padding:5px 10px}
+small,label{display:block;color:#42625a}label{margin:8px 0}input[type=number],select{display:block;width:100%;border:1px solid #97aba0;background:white;padding:8px;font:17px monospace;color:inherit}
+input[type=checkbox]{width:19px;height:19px;vertical-align:middle;accent-color:#183d38}button{border:0;background:#ffb54f;color:#242d24;padding:11px 14px;font:bold 15px system-ui;cursor:pointer}button:disabled{background:#e5e6dd;color:#68736e;cursor:not-allowed}button:enabled:hover{filter:brightness(.92)}
+#stop{background:#b42019;color:white;font:bold clamp(18px,3vw,26px) system-ui;padding:14px 20px}.warn,[role=alert]{color:#a52e13;font-weight:bold}body{overflow-wrap:anywhere}
+table{border-collapse:collapse;width:100%;table-layout:fixed;font-size:14px;text-align:left;font-variant-numeric:tabular-nums}th,td{padding:6px 2px;border-bottom:1px solid #b8c7bc}td button{width:100%;padding:10px 2px}tbody tr:nth-child(odd){background:#f4f2ea}#routes th:first-child{width:12%}#routes tr.active{background:#d4e6da}#routes .target{outline:2px solid #183d38}#poses th:first-child{width:48%}
+svg{display:block;width:100%;margin:auto;background:#edf2eb;border:1px solid #97aba0}svg g[role]{cursor:pointer;fill:#183d38;font:bold 7px monospace;text-anchor:middle}circle{fill:white;stroke:#42625a;stroke-width:1.2}.pick circle{fill:#ffb54f}.drop circle{fill:#339d92}g.selected circle,g[role]:hover circle,g:focus circle{stroke:#183d38;stroke-width:3}#coords{display:block;margin-top:10px}#bin{border:1px dashed #183d38;width:100%;margin-top:8px}
+#scroll{max-height:55vh;overflow:auto}#scroll thead{position:sticky;top:0;background:#d4e6da}#scroll th:first-child{width:43%}#scroll code{display:block;font-size:12px}
+@media(max-width:800px){main{grid-template-columns:1fr}fieldset{padding:10px}.grid,.row{gap:6px}#stop{padding:14px 10px}strong,table,td button{font-size:13px}input[type=number],select{padding:9px 1px;font-size:16px}}
+</style>
+<header>
+  <div><strong id="mode">ROBOTARM / CHƯA RÕ</strong><div id="status" role="status">Đang đọc trạng thái…</div><div id="progress"></div></div>
+  <button id="stop">■ DỪNG</button>
+</header>
+<h1>Trạm gắp 5 bi</h1>
+<a href="/control">← Điều khiển 3 khớp</a>
+<p class="warn">Chỉ chạy mô phỏng. Khi dùng Serial, trang này chỉ gửi được lệnh DỪNG.</p>
+<small>Giữ tab hoạt động khi chạy. DỪNG không nhả kẹp và không thay thế dừng khẩn phần cứng. Sau khi dừng, xóa lỗi và đặt lại mốc.</small>
+<main>
+  <fieldset class="wide"><legend>01 / Phiên mô phỏng</legend>
+    <div class="row"><button id="link" disabled>Kết nối</button><button id="reset" disabled>Xóa lỗi</button>
+      <label><input id="aligned" type="checkbox" autocomplete="off" disabled> Xác nhận J1, J2, J3 ở mốc 0°</label><button id="zero" disabled>Đặt mốc 0°</button></div>
+    <p id="fault" role="alert"></p><p id="network" role="alert"></p>
+    <div class="row"><button id="demo" disabled>Nạp mẫu mô phỏng</button><small>Tùy chọn khi chưa dạy điểm trạm. Nạp 5 nguồn cụm Q1 → BIN, không tự chạy.</small></div>
+    <div id="demoPrompt" hidden><p>Thay lựa chọn bằng 5 lượt Q1 → BIN, tốc độ 5 °/s, đóng 100° và nạp tư thế giả lập?</p>
+      <button id="acceptDemo" disabled>Xác nhận nạp mẫu</button> <button id="cancelDemo">Hủy</button></div>
+  </fieldset>
+  <fieldset><legend>02 / Bản đồ CAD</legend>
+    <div class="row"><b id="editing"></b><button id="pick">Nguồn</button><button id="drop">Đích</button></div>
+    <p><small>Chọn dòng và vai trò rồi chạm điểm trên bản đồ. X → phải, Z ↓ dưới. Tọa độ chỉ để nhận dạng, không suy ra góc.</small></p>
+    <div id="mapError" role="alert"></div>
+    <svg id="map" viewBox="-16 -16 332 332" aria-label="Vị trí các lỗ trên trạm">
+      <defs><pattern id="grid" width="25" height="25" patternUnits="userSpaceOnUse"><path d="M25 0H0V25" fill="none" stroke="#bdcec3" stroke-width=".7"/></pattern></defs>
+      <rect width="300" height="300" fill="url(#grid)" stroke="#42625a"/>
+      <path d="M150 0V300M0 150H300" stroke="#97aba0" stroke-dasharray="3 3"/>
+      <g id="holes"></g>
+    </svg>
+    <button id="bin" disabled>BIN · Khay chung ngoài bản đồ (chỉ đích)</button>
+    <output id="coords"></output><small id="size"></small><small>Cam: nguồn · Xanh: đích · Viền đậm: đang chọn</small>
+  </fieldset>
+  <fieldset id="choices"><legend>03 / Lập lượt gắp</legend>
+    <label>Phạm vi chạy<select id="count"><option value="1">Một dòng đang chọn</option><option value="5">Cả 5 dòng từ trên xuống</option></select></label>
+    <table id="routes"><thead><tr><th>Dòng</th><th>Nguồn</th><th>Đích</th><th>Thứ tự J</th></tr></thead><tbody id="rows"></tbody></table>
+    <small>Bấm số để chọn dòng. Nguồn và đích không giao nhau. Chỉ BIN được lặp.</small>
+    <p><b>Tốc độ chung · 1–5 °/s</b></p>
+    <div class="grid" id="speeds"></div>
+    <label>Góc đóng kẹp (1–180°)<input type="number" min="1" max="180" id="closeAngle" required></label>
+    <p id="hint"></p><small id="storage"></small>
+  </fieldset>
+  <fieldset><legend>04 / Di chuyển mô phỏng</legend>
+    <small>Góc tuyệt đối quy đổi từ xung, không phải phản hồi encoder. Dùng tốc độ từng khớp ở mục 03.</small>
+    <div class="grid" id="joints"></div>
+  </fieldset>
+  <fieldset><legend>05 / Dạy điểm đang chọn</legend>
+    <p><b id="selected"></b></p><small>Ghi cả ba góc hiện tại. Dạy riêng điểm trên và điểm gắp/thả. Điểm tránh sau khi nhấc chỉ dành cho nguồn, không bắt buộc.</small>
+    <table id="poses"><thead><tr><th>Tư thế · J1 / J2 / J3 (°)</th><th>Ghi</th><th>Xóa</th></tr></thead><tbody id="poseRows"></tbody></table>
+  </fieldset>
+  <fieldset class="wide"><legend>06 / Xem trước và chạy</legend>
+    <button id="preview" disabled>Xem trước đường đi</button>
+    <p role="alert" id="error"></p>
+    <div hidden id="review">
+      <p id="summary"></p><small>Góc sau từng lệnh. Kiểm tra cả đoạn đầu và chuyển tiếp giữa các lượt. Không tự kiểm tra va chạm.</small>
+      <div id="scroll" tabindex="0"><table><thead><tr><th>Lượt · Bước / Lệnh</th><th>J1 °</th><th>J2 °</th><th>J3 °</th></tr></thead><tbody id="path"></tbody></table></div>
+      <label><input type="checkbox" id="checked" autocomplete="off"> Tôi đã kiểm tra từng bước, tốc độ và góc đóng kẹp.</label>
+    </div>
+    <button id="run" disabled>Chạy mô phỏng một lần</button>
+  </fieldset>
+</main>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const tab = crypto.randomUUID();
+const headers = {'X-Tab':tab,'X-Robot':'1'};
+const joints = [1,2,3], rows = [1,2,3,4,5], roles = ['pick','drop'];
+const points = new Map(), markers = new Map();
+const triple = a => Array.isArray(a) && a.length === 3 && a.every(Number.isFinite);
+const value = id => $(id).valueAsNumber;
+let state = null, received = -Infinity, reading = false, generation = 0, pending = '';
+let active = 1, role = 'pick', loadedMode = '', review = '', edit = 0, previewing = false, deleting = '';
+const fresh = () => state && performance.now()-received < 1200;
+const idle = () => fresh() && state.mode === 'mock' && !pending && !state.busy && state.state !== 'MOVING';
+const ready = () => idle() && state.connected && state.state === 'READY';
+const selected = () => $(role+active).value;
+const activeRows = () => $('count').value === '5' ? rows : [active];
+const fields = ['count','v1','v2','v3','closeAngle'];
+
+for (const i of rows) {
+  const row = $('rows').insertRow();
+  row.insertCell().innerHTML = `<button id="row${i}" aria-label="Chọn dòng ${i}">${i}</button>`;
+  $('row'+i).onclick = () => choose(i,role);
+  for (const key of [...roles,'order']) {
+    const select = document.createElement('select');
+    select.id = key+i;
+    fields.push(select.id);
+    select.setAttribute('aria-label',({pick:'Nguồn',drop:'Đích',order:'Thứ tự khớp'})[key]+' '+i);
+    row.insertCell().append(select);
+    if (key === 'order') {
+      for (const order of ['123','132','213','231','312','321']) select.add(new Option(order,order));
+    } else {
+      select.add(new Option('—',''));
+      select.onfocus = () => { if (active !== i || role !== key) choose(i,key); };
+    }
+  }
+}
+for (const j of joints) {
+  const [name,min,max] = [['Đế',0,90],['Vai',-100,100],['Khuỷu',-90,90]][j-1];
+  $('speeds').insertAdjacentHTML('beforeend',`<label>J${j} · ${name}<input type="number" id="v${j}" min="1" max="5" step="any" value="1" required></label>`);
+  $('joints').insertAdjacentHTML('beforeend',`<div><p><b>J${j} · ${name}</b></p><output id="angle${j}">…</output>
+    <label>Đích (°)<input type="number" id="target${j}" min="${min}" max="${max}" step="any" required></label>
+    <small>${min}…${max}°</small><button id="move${j}" disabled>Chạy J${j}</button></div>`);
+  $('move'+j).onclick = () => send('move',{joint:j,deg:value('target'+j),speed:value('v'+j)});
+}
+const poses = ['_top','','_via'].map(suffix => {
+  const row = $('poseRows').insertRow(), cell = row.insertCell();
+  const teach = document.createElement('button'), forget = document.createElement('button');
+  row.insertCell().append(teach);
+  row.insertCell().append(forget);
+  forget.textContent = 'Xóa';
+  teach.onclick = () => send('teach',{name:selected()+suffix});
+  forget.onclick = () => {
+    const name = selected()+suffix;
+    if (deleting === name) return send('forget',{name});
+    deleting = name;
+    render();
+  };
+  return {suffix,row,cell,teach,forget};
+});
+
+function invalidate() {
+  edit++;
+  deleting = '';
+  $('demoPrompt').hidden = true;
+  review = '';
+  $('checked').checked = false;
+  $('review').hidden = true;
+  $('path').replaceChildren();
+}
+function restore(mode) {
+  loadedMode = mode;
+  let saved;
+  try { saved = JSON.parse(localStorage.getItem('station:'+mode)); } catch {}
+  active = rows.includes(saved?.active) ? saved.active : 1;
+  role = roles.includes(saved?.role) ? saved.role : 'pick';
+  for (const id of fields) {
+    const el = $(id);
+    el.value = typeof saved?.[id] === 'string' ? saved[id] : el.defaultValue ?? el.options[0].value;
+    if (el.selectedIndex === -1) el.selectedIndex = 0;
+  }
+  for (const j of joints) $('target'+j).value = '';
+}
+function changed() {
+  invalidate();
+  if (loadedMode) {
+    const saved = {active,role};
+    for (const id of fields) saved[id] = $(id).value;
+    try { localStorage.setItem('station:'+loadedMode,JSON.stringify(saved)); }
+    catch { $('storage').textContent = 'Không lưu được lựa chọn trên trình duyệt.'; }
+  }
+  render();
+}
+function choose(i,key,id) {
+  active = i;
+  role = key;
+  if (id) $(role+active).value = id;
+  changed();
+}
+for (const key of roles) $(key).onclick = () => choose(active,key);
+$('bin').onclick = () => choose(active,'drop','BIN');
+$('choices').oninput = changed;
+$('joints').oninput = changed;
+$('aligned').oninput = $('checked').oninput = render;
+
+async function get(path) {
+  const response = await fetch('/api/'+path,{headers,cache:'no-store',signal:AbortSignal.timeout(path === 'status' ? 1100 : 5000)});
+  const data = await response.json();
+  if (!response.ok) throw Error(data.error || 'HTTP '+response.status);
+  return data;
+}
+async function loadMap() {
+  try {
+    const data = await get('station');
+    const holes = data.points.filter(p => p.id !== 'BIN');
+    if (data.size !== 300 || holes.length !== 36 || new Set(holes.map(p => p.id)).size !== 36 ||
+        !holes.every(p => /^(Q[1-4](C|N[WE]|S[WE])|[NESW][1-4])$/.test(p.id) && Number.isFinite(p.x) && Number.isFinite(p.z))) throw Error('Bản đồ CAD không hợp lệ');
+    const first = holes.find(p => p.id === 'Q1C'), last = holes.find(p => p.id === 'Q4C');
+    const cx = (first.x+last.x)/2, cz = (first.z+last.z)/2;
+    for (const p of holes) {
+      points.set(p.id,p);
+      const g = document.createElementNS('http://www.w3.org/2000/svg','g');
+      g.setAttribute('transform',`translate(${150+p.x-cx} ${150+p.z-cz})`);
+      g.setAttribute('role','button');
+      g.setAttribute('tabindex','0');
+      g.setAttribute('aria-label',`${p.id}, X ${p.x}, Z ${p.z} mm`);
+      g.innerHTML = `<title>${p.id} · X ${p.x} · Z ${p.z} mm</title><rect x="-10" y="-8" width="20" height="22" fill="transparent"/><circle r="5"/><text y="14">${p.id}</text>`;
+      g.onclick = () => choose(active,role,p.id);
+      g.onkeydown = e => { if (['Enter',' '].includes(e.key)) { e.preventDefault(); g.onclick(); } };
+      $('holes').append(g);
+      markers.set(p.id,g);
+      for (const i of rows) for (const key of roles) $(key+i).add(new Option(p.id,p.id));
+    }
+    for (const i of rows) $('drop'+i).add(new Option('BIN','BIN'));
+    $('size').textContent = `Tấm ${data.size} × ${data.size} mm · Cao ${data.height} mm`;
+    render();
+  } catch (err) { $('mapError').textContent = 'Không tải được bản đồ: '+err.message+'. Hãy tải lại trang.'; }
+}
+function config() {
+  const routes = activeRows().map(i => ({pick:$('pick'+i).value,drop:$('drop'+i).value,order:$('order'+i).value}));
+  return {cmd:'station',revision:state?.revision,routes,speeds:joints.map(j => value('v'+j)),close_angle:value('closeAngle')};
+}
+function problem({routes}) {
+  if (!ready()) return state?.mode === 'serial' ? 'Khóa chạy trên máy thật.' : 'Kết nối, đặt mốc và chờ READY.';
+  const used = new Set(), missing = new Set();
+  for (const {pick,drop} of routes) {
+    if (!points.has(pick) || !(points.has(drop) || drop === 'BIN')) return 'Chọn đủ nguồn và đích cho từng dòng cần chạy.';
+    for (const id of [pick,drop]) {
+      if (id !== 'BIN' && used.has(id)) return 'Trùng điểm '+id+'. Chỉ được lặp đích BIN.';
+      used.add(id);
+      for (const name of [id+'_top',id]) if (!state.poses[name]) missing.add(name);
+    }
+  }
+  if (missing.size) return 'Cần dạy: '+[...missing].join(', ');
+  if (!$('closeAngle').validity.valid || !joints.every(j => $('v'+j).validity.valid)) return 'Nhập tốc độ 1–5 °/s và góc đóng nguyên 1–180°.';
+  return '';
+}
+function render() {
+  const s = state;
+  if (s && points.size && s.mode !== loadedMode) restore(s.mode);
+  if (!fresh() || pending) { $('aligned').checked = false; invalidate(); }
+  $('mode').textContent = 'ROBOTARM / '+(!s ? 'CHƯA RÕ' : s.mode === 'mock' ? 'MÔ PHỎNG ×10' : 'MÁY THẬT · KHÓA');
+  $('mode').classList.toggle('warn',s?.mode === 'serial');
+  $('status').textContent = (!fresh() ? 'Chờ trạng thái mới' : !s.connected ? 'Chưa kết nối' : 'Đã kết nối · '+s.state+(s.busy ? ' · '+s.activity : ''))+(pending ? ' · Đang gửi '+pending : '');
+  $('progress').textContent = fresh() && s.total ? `Hoàn tất ${s.completed}/${s.total} lượt · Không xác nhận số bi` : '';
+  $('fault').textContent = s?.error || '';
+  $('link').textContent = s?.connected ? 'Ngắt kết nối' : 'Kết nối';
+  $('link').disabled = !idle();
+  $('reset').disabled = !(idle() && s.connected && s.state === 'FAULT');
+  $('aligned').disabled = !(idle() && s.connected && s.state === 'UNREFERENCED');
+  $('zero').disabled = $('aligned').disabled || !$('aligned').checked;
+  $('demo').disabled = !ready() || !loadedMode || Object.keys(s.poses).some(name => points.has(name.split('_')[0]) || name.startsWith('BIN'));
+  $('acceptDemo').disabled = $('demo').disabled || $('demoPrompt').hidden;
+  for (const j of joints) {
+    $('angle'+j).textContent = fresh() && s.connected ? s.angles[j-1].toFixed(3)+'°' : '…';
+    $('move'+j).disabled = !ready() || !$('target'+j).validity.valid || !$('v'+j).validity.valid;
+  }
+  const id = selected(), p = points.get(id);
+  $('editing').textContent = 'Dòng '+active;
+  $('selected').textContent = `Dòng ${active} · ${role === 'pick' ? 'Nguồn' : 'Đích'} · ${id || 'Chưa chọn'}`;
+  $('coords').textContent = p ? `${id} · X ${p.x} mm · Z ${p.z} mm` : id ? 'BIN · Ngoài bản đồ' : 'Chưa chọn điểm';
+  for (const key of roles) $(key).setAttribute('aria-pressed',role === key);
+  $('bin').disabled = !points.size || role !== 'drop';
+  $('bin').setAttribute('aria-pressed',id === 'BIN');
+  for (const i of rows) {
+    $('rows').rows[i-1].classList.toggle('active',active === i);
+    $('row'+i).setAttribute('aria-pressed',active === i);
+    for (const key of roles) $(key+i).classList.toggle('target',i === active && key === role);
+  }
+  const body = config();
+  for (const [name,g] of markers) {
+    for (const key of roles) g.classList.toggle(key,body.routes.some(r => r[key] === name));
+    g.classList.toggle('selected',id === name);
+  }
+  for (const {suffix,row,cell,teach,forget} of poses) {
+    row.hidden = suffix === '_via' && role !== 'pick';
+    const name = id+suffix, saved = s?.poses[name];
+    cell.textContent = id ? name+' · '+(saved ? saved.join(' / ') : 'Chưa dạy') : '—';
+    teach.textContent = saved ? 'Ghi đè' : 'Dạy';
+    forget.textContent = deleting && deleting === name ? 'Xác nhận xóa' : 'Xóa';
+    teach.disabled = !ready() || !id || row.hidden;
+    forget.disabled = teach.disabled || !saved;
+  }
+  const hint = problem(body);
+  $('hint').textContent = hint || 'Đủ điểm. Xem trước ở mục 06.';
+  if (review && (hint || review !== JSON.stringify(body))) invalidate();
+  $('preview').disabled = !!hint || previewing;
+  $('run').disabled = !review || !$('checked').checked || previewing;
+}
+
+async function poll() {
+  if (reading) return;
+  reading = true;
+  const token = generation;
+  try {
+    const s = await get('status');
+    if (token !== generation) return;
+    if (!Number.isSafeInteger(s.revision) || !['serial','mock'].includes(s.mode) || typeof s.busy !== 'boolean' ||
+        typeof s.connected !== 'boolean' || !triple(s.angles) || !triple(s.steps) || !s.poses || !Object.values(s.poses).every(triple)) throw Error('Trạng thái không hợp lệ');
+    if (state && s.mode === state.mode && s.revision < state.revision) throw Error('Phiên bản cũ. Kiểm tra rồi tải lại trang.');
+    const key = v => JSON.stringify([v.revision,v.mode,v.connected,v.busy,v.state,v.steps,v.angles,v.poses]);
+    if (!fresh() || key(state) !== key(s)) { invalidate(); $('aligned').checked = false; }
+    state = s;
+    received = performance.now();
+    $('network').textContent = '';
+  } catch (err) {
+    if (token !== generation) return;
+    received = -Infinity;
+    $('network').textContent = 'Không đọc được trạng thái: '+err.message;
+  } finally {
+    if (token === generation) { reading = false; render(); }
+  }
+}
+async function post(path,body) {
+  const response = await fetch('/api/'+path,{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(10000)});
+  const result = await response.json();
+  if (!response.ok) throw Error(result.error || 'HTTP '+response.status);
+  return result;
+}
+$('preview').onclick = async () => {
+  render();
+  if ($('preview').disabled) return;
+  invalidate();
+  const token = edit, body = config(), key = JSON.stringify(body);
+  previewing = true;
+  $('error').textContent = '';
+  render();
+  try {
+    const data = await post('preview',body);
+    if (token !== edit || !ready() || key !== JSON.stringify(config())) return;
+    if (data.revision !== body.revision || data.total !== body.routes.length || !Array.isArray(data.steps) ||
+        !body.routes.every((r,i) => data.steps.some(step => step.route === i+1)) ||
+        !data.steps.every(step => triple(step.angles) && Number.isInteger(step.route) && body.routes[step.route-1])) throw Error('Bản xem trước không hợp lệ hoặc đã cũ');
+    function step(label,angles,cmd) {
+      const row = $('path').insertRow(), cell = row.insertCell();
+      cell.textContent = label;
+      if (cmd != null) {
+        const code = document.createElement('code');
+        code.textContent = typeof cmd === 'string' ? cmd : JSON.stringify(cmd);
+        cell.append(code);
+      }
+      for (const angle_deg of angles) row.insertCell().textContent = angle_deg;
+    }
+    step('Hiện tại',state.angles);
+    data.steps.forEach((s,i) => step(`${s.route} · ${i+1}. ${s.label}`,s.angles,s.cmd));
+    $('summary').textContent = body.routes.map(r => `${r.pick} → ${r.drop} (J${r.order})`).join(' · ')+` | ${data.steps.length} bước · ${body.speeds.join(' / ')} °/s · Đóng ${body.close_angle}°`;
+    review = key;
+    $('review').hidden = false;
+    $('scroll').scrollTop = 0;
+  } catch (err) { if (token === edit) $('error').textContent = err.message; }
+  finally { previewing = false; render(); }
+};
+async function send(cmd,params={}) {
+  const body = {cmd,...params};
+  if (cmd !== 'stop') {
+    render();
+    if (!idle() || (cmd === 'station' && ($('run').disabled || JSON.stringify(body) !== review)) ||
+        (cmd === 'station_demo' && $('acceptDemo').disabled)) return;
+    body.revision = state.revision;
+  }
+  const token = ++generation;
+  pending = cmd;
+  reading = false;
+  $('error').textContent = '';
+  render();
+  try {
+    await post('command',body);
+    if (token !== generation) return;
+    if (cmd === 'station_demo' && state.mode === 'mock') {
+      $('count').value = '5';
+      for (const i of rows) {
+        $('pick'+i).value = ['Q1C','Q1NW','Q1NE','Q1SW','Q1SE'][i-1];
+        $('drop'+i).value = 'BIN';
+        $('order'+i).value = '123';
+      }
+      for (const j of joints) $('v'+j).value = '5';
+      $('closeAngle').value = '100';
+      choose(1,'pick');
+    }
+  } catch (err) {
+    if (token === generation) $('error').textContent = 'Không xác nhận được lệnh '+cmd+': '+err.message+'. Kiểm tra trạng thái trước khi thao tác.';
+  } finally {
+    if (token === generation) {
+      generation++;
+      pending = '';
+      received = -Infinity;
+      reading = false;
+      render();
+      poll();
+    }
+  }
+}
+$('stop').onclick = () => send('stop');
+$('link').onclick = () => send(state.connected ? 'disconnect' : 'connect');
+$('reset').onclick = () => send('reset');
+$('zero').onclick = () => send('zero');
+$('demo').onclick = () => { $('demoPrompt').hidden = false; render(); };
+$('cancelDemo').onclick = () => { $('demoPrompt').hidden = true; render(); };
+$('acceptDemo').onclick = () => send('station_demo');
+$('run').onclick = () => send('station',config());
+render();
+loadMap();
+poll();
+setInterval(() => { if (!fresh()) render(); poll(); },400);
+</script>
+</html>

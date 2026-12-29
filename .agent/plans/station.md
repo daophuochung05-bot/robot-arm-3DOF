@@ -1,0 +1,8 @@
+# Trạm 5 bi
+
+Đọc hình học CAD, không tự gán vai trò cho lỗ. Web `/station` dùng chung Controller, không thay firmware hay menu cũ. Tọa độ CAD chỉ để nhận dạng vị trí; lưu góc bằng Teach. Không tự mở Serial. Chỉ cho thực thi lệnh station trong mock trong khi P01 còn thiếu kiểm tra nguồn kẹp. Xem trước từ cùng planner trước khi chạy. Kiểm thử thiếu điểm, trùng nguồn, chuyển tiếp, dừng và dữ liệu cũ.
+
+## Hợp đồng giao diện
+
+- `GET /api/station` trả `{points:[{id,x,z}],size:300,height:50}`. X sang phải, Z xuống dưới trên bản đồ. ID Q1..Q4 lần lượt trên trái, trên phải, dưới trái, dưới phải. Mỗi cụm có `Q1C,Q1NW,Q1NE,Q1SW,Q1SE` tương tự Q2..Q4. Trục `N1..N4,E1..E4,S1..S4,W1..W4` từ trong ra. `BIN` là khay chung ngoài bản đồ, chỉ dùng làm đích.
+- Dùng `/api/status`, `/api/command` và cùng header `X-Tab`, `X-Robot` như control. `teach` name = `ID_top`, `ID` cho mỗi điểm hoặc `ID_via` (chỉ tại nguồn, điểm tránh sau khi nhấc). `forget` với name xóa riêng một tư thế trạm. Không dùng clear toàn bộ. Giữ menu `/control` để chỉnh góc. `station` dùng `cmd:'station', revision, routes:[{pick:'Q1C',drop:'BIN',order:'123'}], speeds:[1,1,1],close_angle:100` cho cả POST `/api/preview` và `/api/command`. Đúng 1 hoặc 5 dòng, nguồn riêng, không trùng đích với nguồn, chỉ BIN cho phép lặp. Preview trả `{revision,steps:[{route,label,angles,cmd}],total}` với route bắt đầu 1, steps sau từng lệnh, không gồm vị trí hiện tại. Thực thi cần preview cùng tab, cùng cấu hình và revision, chỉ mock. `/api/status` thêm `completed,total` (lượt đã chạy xong, không phải số bi thành công). Tất cả lỗi HTTP dùng `error` như cũ. Tab tự lưu lựa chọn bằng localStorage tách theo mode, không tự xác nhận hay chạy.

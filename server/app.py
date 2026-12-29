@@ -6,6 +6,7 @@ import math
 from html import escape
 from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 from controller import Controller
+from station import LAYOUT
 from pathlib import Path
 from string import Template
 from urllib.parse import parse_qs, urlsplit
@@ -168,22 +169,27 @@ class Handler(BaseHTTPRequestHandler):
                 self.headers.get('Origin', 'http://' + host) == 'http://' + host)
 
     def do_POST(self):
-        if (self.path != '/api/command' or not self._local() or self.headers.get('X-Robot') != '1'
+        if (self.path not in ('/api/command', '/api/preview') or not self._local() or self.headers.get('X-Robot') != '1'
                 or self.headers.get_content_type() != 'application/json'):
             return self._json({'error': 'Forbidden'}, 403)
         try:
             length = int(self.headers.get('Content-Length', '0'))
             if not 0 < length <= 1024:
                 raise ValueError('Invalid request size')
-            self.server.controller.submit(json.loads(self.rfile.read(length)), self.headers.get('X-Tab'))
+            result = self.server.controller.submit(json.loads(self.rfile.read(length)), self.headers.get('X-Tab'),
+                                                   preview=self.path == '/api/preview')
         except (ValueError, RecursionError) as exc:
             return self._json({'error': str(exc)}, 400)
         except (RuntimeError, OSError) as exc:
             return self._json({'error': str(exc)}, 409)
-        self._json(self.server.controller.status())
+        self._json(result or self.server.controller.status())
 
     def do_GET(self):
         url = urlsplit(self.path)
+        if url.path == '/api/station':
+            return self._json(LAYOUT)
+        if url.path == '/station':
+            return self._reply((root / 'station.html').read_bytes(), 'text/html; charset=utf-8')
         if url.path == '/api/status':
             if not self._local():
                 return self.send_error(403)
